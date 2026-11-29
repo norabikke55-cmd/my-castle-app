@@ -1561,8 +1561,14 @@ const MapPage = ({ castles, wishes, onCastleSelect, focusCastleId, focusWishId, 
                 rrimPanel || rrimOn ? "bg-[#B7410E] text-white border-[#B7410E]" : "bg-white/95 backdrop-blur-sm text-stone-600 border-stone-200 hover:bg-red-50 hover:border-red-300 hover:text-red-700"
               }`}
               title="赤色立体地図（山城などの地形の痕跡が見やすくなります）">
-              ⛰ 赤色立体
+              {rrimOn ? "⛰ 赤色立体 ON" : "⛰ 赤色立体"}
             </button>
+            {rrimOn && (
+              <button onClick={() => setRrimOn(false)}
+                className="flex items-center gap-1 h-[30px] px-3 bg-white text-[#B7410E] border border-[#B7410E] rounded-xl shadow-md text-[11px] font-black whitespace-nowrap hover:bg-red-50 transition-all">
+                ✕ 通常の地図に戻す
+              </button>
+            )}
             {rrimPanel && (
               <div className="w-[216px] bg-white/95 backdrop-blur-sm rounded-xl border border-stone-200 shadow-md px-3 py-2.5">
                 <button onClick={openQchizu}
