@@ -1320,7 +1320,7 @@ const MapPage = ({ castles, wishes, onCastleSelect, focusCastleId, focusWishId, 
 
   // ─── 現在地周辺の城 ─────────────────────────────────
   const locate = () => {
-    setNearbyOpen(true);
+    setNearbyOpen(true); setRrimPanel(false);
     if (!navigator.geolocation) {
       setLocStatus("error"); setLocError("このブラウザでは位置情報を利用できません");
       return;
@@ -1350,7 +1350,7 @@ const MapPage = ({ castles, wishes, onCastleSelect, focusCastleId, focusWishId, 
     const c = map.getCenter(); if (!c) return;
     setLocStatus("idle"); setLocError("");
     setSearchOrigin({ lat: c.lat(), lng: c.lng(), mode: "map" });
-    setNearbyOpen(true);
+    setNearbyOpen(true); setRrimPanel(false);
     // 引きすぎて範囲が見えないときだけ寄る
     if ((map.getZoom() || 0) < zoomForRadius(radiusKm) - 1) map.setZoom(zoomForRadius(radiusKm));
   };
@@ -1493,6 +1493,15 @@ const MapPage = ({ castles, wishes, onCastleSelect, focusCastleId, focusWishId, 
     window.open(qchizuRrimUrl(c.lat(), c.lng(), z), "_blank", "noopener,noreferrer");
   };
 
+  // 地図をドラッグ・タップ・拡大縮小したら、赤色立体のパネルは自動で閉じる（地図を見やすくするため）
+  useEffect(() => {
+    if (!mapReady || !rrimPanel || !mapInstanceRef.current) return;
+    const map = mapInstanceRef.current;
+    const close = () => setRrimPanel(false);
+    const ls = [map.addListener("dragstart", close), map.addListener("click", close), map.addListener("zoom_changed", close)];
+    return () => { ls.forEach((l: any) => l.remove()); };
+  }, [rrimPanel, mapReady]);
+
   // 赤色立体地図：地理院タイル（全国・ズーム2〜14）を地図に重ねる
   useEffect(() => {
     if (!mapReady || !rrimOn || !mapInstanceRef.current) return;
@@ -1557,7 +1566,7 @@ const MapPage = ({ castles, wishes, onCastleSelect, focusCastleId, focusWishId, 
           {/* 右側ボタン群（検索バーの下）：赤色立体地図／近くの城 */}
           <div className="absolute top-14 right-3 z-[10] flex flex-col items-end gap-1.5">
             <button onClick={() => setRrimPanel((v) => !v)}
-              className={`flex items-center gap-1 h-[33px] px-3 rounded-xl border shadow-md text-[11px] font-black whitespace-nowrap transition-all ${
+              className={`flex items-center gap-1 h-[30px] px-2.5 rounded-xl border shadow-md text-[10px] font-black whitespace-nowrap transition-all ${
                 rrimPanel || rrimOn ? "bg-[#B7410E] text-white border-[#B7410E]" : "bg-white/95 backdrop-blur-sm text-stone-600 border-stone-200 hover:bg-red-50 hover:border-red-300 hover:text-red-700"
               }`}
               title="赤色立体地図（山城などの地形の痕跡が見やすくなります）">
@@ -1565,55 +1574,56 @@ const MapPage = ({ castles, wishes, onCastleSelect, focusCastleId, focusWishId, 
             </button>
             {rrimOn && (
               <button onClick={() => setRrimOn(false)}
-                className="flex items-center gap-1 h-[30px] px-3 bg-white text-[#B7410E] border border-[#B7410E] rounded-xl shadow-md text-[11px] font-black whitespace-nowrap hover:bg-red-50 transition-all">
-                ✕ 通常の地図に戻す
+                className="flex items-center gap-1 h-[28px] px-2.5 bg-white text-[#B7410E] border border-[#B7410E] rounded-xl shadow-md text-[10px] font-black whitespace-nowrap hover:bg-red-50 transition-all">
+                ✕ 赤色立体を消す
               </button>
             )}
             {rrimPanel && (
-              <div className="w-[216px] bg-white/95 backdrop-blur-sm rounded-xl border border-stone-200 shadow-md px-3 py-2.5">
+              <div className="w-[176px] bg-white/95 backdrop-blur-sm rounded-xl border border-stone-200 shadow-md px-2.5 py-2">
                 <button onClick={openQchizu}
-                  className="w-full py-2 bg-[#B7410E] text-white rounded-lg text-[11px] font-black hover:bg-[#9a370c] transition-all">
-                  🔍 1mメッシュ版をQ地図で開く ↗
+                  className="w-full py-1.5 bg-[#B7410E] text-white rounded-lg text-[10px] font-black hover:bg-[#9a370c] transition-all">
+                  🔍 1m版をQ地図で開く ↗
                 </button>
-                <p className="mt-1 text-[9px] leading-snug text-stone-500 font-bold">
-                  航空レーザ測量による詳細版です。いま表示している場所が別のタブで開きます。表示されない地域は、Q地図で5mメッシュ等に切り替えてください。
+                <p className="mt-1 text-[8px] leading-snug text-stone-500 font-bold">
+                  航空レーザ測量の詳細版。いま表示中の場所を別タブで開きます。
                 </p>
-                <div className="my-2 border-t border-stone-100" />
-                <label className="flex items-center gap-2 cursor-pointer">
+                <div className="my-1.5 border-t border-stone-100" />
+                <label className="flex items-center gap-1.5 cursor-pointer">
                   <input type="checkbox" checked={rrimOn} onChange={(e) => setRrimOn(e.target.checked)} className="accent-[#B7410E]" />
-                  <span className="text-[10px] font-black text-stone-600 leading-tight">全国版（10mメッシュ）をこの地図に重ねる</span>
+                  <span className="text-[10px] font-black text-stone-600 leading-tight">全国版(10m)を重ねる</span>
                 </label>
                 {rrimOn && (
-                  <>
-                    <div className="flex items-center gap-2 mt-1.5">
-                      <span className="text-[10px] font-black text-stone-500 shrink-0">濃さ</span>
-                      <input type="range" min={30} max={100} step={10} value={Math.round(rrimOpacity * 100)}
-                        onChange={(e) => setRrimOpacity(Number(e.target.value) / 100)}
-                        className="flex-1 accent-[#B7410E]" />
-                    </div>
-                    <p className="mt-1 text-[8px] leading-snug text-stone-400 font-bold">
-                      出典：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noreferrer" className="underline">国土地理院（地理院タイル）</a>。
-                      赤色立体地図はアジア航測株式会社の特許（第3670274号等）を使用して作成。
-                    </p>
-                  </>
+                  <div className="flex items-center gap-1.5 mt-1">
+                    <span className="text-[9px] font-black text-stone-500 shrink-0">濃さ</span>
+                    <input type="range" min={30} max={100} step={10} value={Math.round(rrimOpacity * 100)}
+                      onChange={(e) => setRrimOpacity(Number(e.target.value) / 100)}
+                      className="flex-1 min-w-0 accent-[#B7410E]" />
+                  </div>
                 )}
               </div>
             )}
             {!nearbyOpen && (
               <>
                 <button onClick={locate}
-                  className="flex items-center gap-1 h-[33px] px-3 bg-white/95 backdrop-blur-sm rounded-xl border border-stone-200 shadow-md text-[11px] font-black text-stone-600 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 transition-all whitespace-nowrap"
+                  className="flex items-center gap-1 h-[30px] px-2.5 bg-white/95 backdrop-blur-sm rounded-xl border border-stone-200 shadow-md text-[10px] font-black text-stone-600 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 transition-all whitespace-nowrap"
                   title="現在地の周辺にある城を表示">
-                  📍 現在地の近く
+                  📍 現在地
                 </button>
                 <button onClick={searchHere}
-                  className="flex items-center gap-1 h-[33px] px-3 bg-white/95 backdrop-blur-sm rounded-xl border border-stone-200 shadow-md text-[11px] font-black text-stone-600 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 transition-all whitespace-nowrap"
+                  className="flex items-center gap-1 h-[30px] px-2.5 bg-white/95 backdrop-blur-sm rounded-xl border border-stone-200 shadow-md text-[10px] font-black text-stone-600 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 transition-all whitespace-nowrap"
                   title="いま表示している地図の中心の周辺にある城を表示">
-                  🗺 この辺りの城
+                  🗺 この辺り
                 </button>
               </>
             )}
           </div>
+
+          {rrimOn && (
+            <div className="absolute bottom-[24px] left-2 z-[5] max-w-[70%] text-[8px] leading-tight font-bold text-stone-600 bg-white/75 rounded px-1 py-0.5">
+              <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noreferrer" className="underline">国土地理院</a>
+              ・赤色立体地図：アジア航測（特許第3670274号等）
+            </div>
+          )}
 
           {/* 地図を動かしたあとの再検索ボタン */}
           {showReSearch && (
