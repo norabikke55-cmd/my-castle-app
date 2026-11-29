@@ -229,6 +229,44 @@ const todayLocal = (): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
+// 全国Q地図（https://qchizu.jp/）で、基盤地図情報(標高)1mメッシュ(DEM1A)の赤色立体地図を開くURL。
+// ※ レイヤー名に年（2026）が入っているため、Q地図側で更新されたらここだけ直す。
+const QCHIZU_RRIM_LAYER = "03_dem_52_gsi_all_2026_1_01_dem2rrim";
+const qchizuRrimUrl = (lat: number, lng: number, zoom = 16): string =>
+  `https://qchizu.jp/maps/#${zoom}/${lat.toFixed(6)}/${lng.toFixed(6)}/&base=std&ls=std%7C${QCHIZU_RRIM_LAYER}&blend=0&disp=11&lcd=${QCHIZU_RRIM_LAYER}&vs=c1g1j0h0k0l0u0t0z0r0s0m0f1&d=m`;
+const rrimLinkHtml = (lat: number, lng: number): string =>
+  `<div style="margin-top:4px"><a href="${qchizuRrimUrl(lat, lng)}" target="_blank" rel="noopener noreferrer" style="font-size:10px;color:#b45309;font-weight:bold;text-decoration:underline">⛰ 赤色立体で見る(1m)</a></div>`;
+
+// 地理院タイル（https://maps.gsi.go.jp/development/ichiran.html）を Google マップに重ねるレイヤー。
+// 配信されている最大ズーム（nativeMax）より拡大したときは、親タイルを拡大して表示する。
+const makeGsiTileLayer = (google: any, path: string, minZoom: number, nativeMax: number, opacity: number): any => {
+  const tiles = new Set<HTMLElement>();
+  return {
+    tileSize: new google.maps.Size(256, 256),
+    getTile: (coord: { x: number; y: number }, zoom: number, doc: Document) => {
+      const div = doc.createElement("div");
+      div.style.cssText = `width:256px;height:256px;overflow:hidden;position:relative;opacity:${opacity};`;
+      tiles.add(div);
+      const n = Math.pow(2, zoom);
+      if (zoom < minZoom || zoom > 20 || coord.y < 0 || coord.y >= n) return div;
+      const x = ((coord.x % n) + n) % n;
+      const dz = Math.max(0, zoom - nativeMax);
+      const sc = Math.pow(2, dz);
+      const img = doc.createElement("img");
+      img.alt = "";
+      img.draggable = false;
+      img.src = `https://cyberjapandata.gsi.go.jp/xyz/${path}/${zoom - dz}/${Math.floor(x / sc)}/${Math.floor(coord.y / sc)}.png`;
+      img.style.cssText = "position:absolute;left:0;top:0;width:256px;height:256px;max-width:none;transform-origin:0 0;";
+      if (dz > 0) img.style.transform = `translate(${-(x % sc) * 256}px, ${-(coord.y % sc) * 256}px) scale(${sc})`;
+      img.onerror = () => { img.style.display = "none"; }; // 範囲外（海・国外）のタイルは何も出さない
+      div.appendChild(img);
+      return div;
+    },
+    releaseTile: (el: HTMLElement) => { tiles.delete(el); },
+    setOpacity: (o: number) => { tiles.forEach((t) => { t.style.opacity = String(o); }); },
+  };
+};
+
 const jaSort = (a: string, b: string) =>
   (a || "").localeCompare(b || "", "ja", { sensitivity: "base" });
 
@@ -856,6 +894,11 @@ const MapPage = ({ castles, wishes, onCastleSelect, focusCastleId, focusWishId, 
   const nearbyMarkersRef = useRef<any[]>([]);
   const userMarkerRef = useRef<any>(null);
   const tempMarkerRef = useRef<any>(null); // 100名城カードの「地図で見る」用の仮ピン
+  // 赤色立体地図（地理院タイル）
+  const [rrimOn, setRrimOn] = useState(false);
+  const [rrimPanel, setRrimPanel] = useState(false);
+  const [rrimOpacity, setRrimOpacity] = useState(0.7);
+  const rrimLayerRef = useRef<any>(null);
 
   // Google Maps 初期化
   useEffect(() => {
@@ -1002,6 +1045,7 @@ const MapPage = ({ castles, wishes, onCastleSelect, focusCastleId, focusWishId, 
           <div style="font-weight:900;font-size:13px;color:#374151">${escapeHtml(entry.name)}</div>
           <div style="font-size:11px;color:#6b7280">${escapeHtml(entry.pref)}</div>
           ${approx ? `<div style="font-size:10px;color:#9ca3af;margin-top:2px">位置はGoogle検索による目安です</div>` : ""}
+          ${rrimLinkHtml(lat, lng)}
         </div>`);
         iw.open(map, marker);
       }
@@ -1025,6 +1069,8 @@ const MapPage = ({ castles, wishes, onCastleSelect, focusCastleId, focusWishId, 
   const openInfoWindow = (castle: any, marker: any) => {
     const google = (window as any).google;
     if (!infoWindowRef.current || !mapInstanceRef.current) return;
+    const cp = marker.getPosition?.();
+    const rrimLink = cp ? rrimLinkHtml(cp.lat(), cp.lng()) : "";
     const starsHtml = [1,2,3,4,5].map(n =>
       `<span style="color:${n<=(castle.rating||5)?"#F59E0B":"#e5e7eb"};font-size:12px">★</span>`
     ).join("");
@@ -1041,6 +1087,7 @@ const MapPage = ({ castles, wishes, onCastleSelect, focusCastleId, focusWishId, 
           <div>${starsHtml}</div>
           <span id="iw-edit-${castle.id}" style="font-size:10px;color:#B7410E;cursor:pointer;text-decoration:underline;font-weight:bold;white-space:nowrap">位置修正</span>
         </div>
+        ${rrimLink}
       </div>`);
     infoWindowRef.current.open(mapInstanceRef.current, marker);
     google.maps.event.addListenerOnce(infoWindowRef.current, "domready", () => {
@@ -1060,6 +1107,8 @@ const MapPage = ({ castles, wishes, onCastleSelect, focusCastleId, focusWishId, 
     const google = (window as any).google;
     const iw = infoWindowRef.current; if (!iw || !mapInstanceRef.current) return;
     const wishId = wishData.id;
+    const wp = wMarker.getPosition?.();
+    const rrimLink = wp ? rrimLinkHtml(wp.lat(), wp.lng()) : "";
     iw.setContent(`<div style="font-family:sans-serif;padding:2px 4px 4px 0;min-width:120px;max-width:180px">
       <div style="font-weight:900;font-size:13px;color:#16a34a">⭐ 行きたい</div>
       <div style="font-weight:900;font-size:13px;color:#374151">${wishData.name}</div>
@@ -1069,6 +1118,7 @@ const MapPage = ({ castles, wishes, onCastleSelect, focusCastleId, focusWishId, 
         <span id="iw-wish-back-${wishId}" style="font-size:10px;color:#16a34a;cursor:pointer;text-decoration:underline;font-weight:bold">一覧へ戻る</span>
         <span id="iw-wish-edit-${wishId}" style="font-size:10px;color:#6b7280;cursor:pointer;text-decoration:underline">位置修正</span>
       </div>
+      ${rrimLink}
     </div>`);
     iw.open(mapInstanceRef.current, wMarker);
     google.maps.event.addListenerOnce(iw, "domready", () => {
@@ -1367,6 +1417,7 @@ const MapPage = ({ castles, wishes, onCastleSelect, focusCastleId, focusWishId, 
     iw.setContent(`<div style="font-family:sans-serif;padding:2px 4px 4px 0;min-width:120px;max-width:200px">
       <div style="font-weight:900;font-size:13px;color:#374151">${escapeHtml(it.name)}</div>
       <div style="font-size:10px;color:#6b7280">${escapeHtml(it.badge)}${it.pref ? " ・ " + escapeHtml(it.pref) : ""} ・ ${formatDist(it.km)}</div>
+      ${rrimLinkHtml(it.lat, it.lng)}
     </div>`);
     iw.open(map, marker);
   };
@@ -1434,6 +1485,30 @@ const MapPage = ({ castles, wishes, onCastleSelect, focusCastleId, focusWishId, 
     : it.conf === "A" ? "bg-blue-50 text-blue-700 border-blue-200"
     : "bg-stone-50 text-stone-500 border-stone-200";
 
+  // いま表示している地図の中心を、Q地図（1mメッシュの赤色立体地図）で開く
+  const openQchizu = () => {
+    const map = mapInstanceRef.current; if (!map) return;
+    const c = map.getCenter(); if (!c) return;
+    const z = Math.min(17, Math.max(14, Math.round(map.getZoom() || 15)));
+    window.open(qchizuRrimUrl(c.lat(), c.lng(), z), "_blank", "noopener,noreferrer");
+  };
+
+  // 赤色立体地図：地理院タイル（全国・ズーム2〜14）を地図に重ねる
+  useEffect(() => {
+    if (!mapReady || !rrimOn || !mapInstanceRef.current) return;
+    const google = (window as any).google;
+    const overlays = mapInstanceRef.current.overlayMapTypes;
+    const layer = makeGsiTileLayer(google, "sekishoku", 2, 14, rrimOpacity);
+    overlays.push(layer);
+    rrimLayerRef.current = layer;
+    return () => {
+      const i = overlays.getArray().indexOf(layer);
+      if (i >= 0) overlays.removeAt(i);
+      rrimLayerRef.current = null;
+    };
+  }, [rrimOn, mapReady]);
+  useEffect(() => { rrimLayerRef.current?.setOpacity(rrimOpacity); }, [rrimOpacity]);
+
   // 地図を基準点から大きく動かしたら「この付近の城を探す」を出す
   const showReSearch = nearbyOpen && locStatus !== "loading" && !!viewCenter &&
     (!searchOrigin || distKm(viewCenter, searchOrigin) > Math.max(1, radiusKm * 0.4));
@@ -1479,26 +1554,65 @@ const MapPage = ({ castles, wishes, onCastleSelect, focusCastleId, focusWishId, 
             )}
           </div>
 
-          {/* 近くの城ボタン（右上・検索バーの下） */}
-          {!nearbyOpen && (
-            <div className="absolute top-14 right-3 z-[10] flex flex-col items-end gap-1.5">
-              <button onClick={locate}
-                className="flex items-center gap-1 h-[33px] px-3 bg-white/95 backdrop-blur-sm rounded-xl border border-stone-200 shadow-md text-[11px] font-black text-stone-600 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 transition-all whitespace-nowrap"
-                title="現在地の周辺にある城を表示">
-                📍 現在地の近く
-              </button>
-              <button onClick={searchHere}
-                className="flex items-center gap-1 h-[33px] px-3 bg-white/95 backdrop-blur-sm rounded-xl border border-stone-200 shadow-md text-[11px] font-black text-stone-600 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 transition-all whitespace-nowrap"
-                title="いま表示している地図の中心の周辺にある城を表示">
-                🗺 この辺りの城
-              </button>
-            </div>
-          )}
+          {/* 右側ボタン群（検索バーの下）：赤色立体地図／近くの城 */}
+          <div className="absolute top-14 right-3 z-[10] flex flex-col items-end gap-1.5">
+            <button onClick={() => setRrimPanel((v) => !v)}
+              className={`flex items-center gap-1 h-[33px] px-3 rounded-xl border shadow-md text-[11px] font-black whitespace-nowrap transition-all ${
+                rrimPanel || rrimOn ? "bg-[#B7410E] text-white border-[#B7410E]" : "bg-white/95 backdrop-blur-sm text-stone-600 border-stone-200 hover:bg-red-50 hover:border-red-300 hover:text-red-700"
+              }`}
+              title="赤色立体地図（山城などの地形の痕跡が見やすくなります）">
+              ⛰ 赤色立体
+            </button>
+            {rrimPanel && (
+              <div className="w-[216px] bg-white/95 backdrop-blur-sm rounded-xl border border-stone-200 shadow-md px-3 py-2.5">
+                <button onClick={openQchizu}
+                  className="w-full py-2 bg-[#B7410E] text-white rounded-lg text-[11px] font-black hover:bg-[#9a370c] transition-all">
+                  🔍 1mメッシュ版をQ地図で開く ↗
+                </button>
+                <p className="mt-1 text-[9px] leading-snug text-stone-500 font-bold">
+                  航空レーザ測量による詳細版です。いま表示している場所が別のタブで開きます。表示されない地域は、Q地図で5mメッシュ等に切り替えてください。
+                </p>
+                <div className="my-2 border-t border-stone-100" />
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={rrimOn} onChange={(e) => setRrimOn(e.target.checked)} className="accent-[#B7410E]" />
+                  <span className="text-[10px] font-black text-stone-600 leading-tight">全国版（10mメッシュ）をこの地図に重ねる</span>
+                </label>
+                {rrimOn && (
+                  <>
+                    <div className="flex items-center gap-2 mt-1.5">
+                      <span className="text-[10px] font-black text-stone-500 shrink-0">濃さ</span>
+                      <input type="range" min={30} max={100} step={10} value={Math.round(rrimOpacity * 100)}
+                        onChange={(e) => setRrimOpacity(Number(e.target.value) / 100)}
+                        className="flex-1 accent-[#B7410E]" />
+                    </div>
+                    <p className="mt-1 text-[8px] leading-snug text-stone-400 font-bold">
+                      出典：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noreferrer" className="underline">国土地理院（地理院タイル）</a>。
+                      赤色立体地図はアジア航測株式会社の特許（第3670274号等）を使用して作成。
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
+            {!nearbyOpen && (
+              <>
+                <button onClick={locate}
+                  className="flex items-center gap-1 h-[33px] px-3 bg-white/95 backdrop-blur-sm rounded-xl border border-stone-200 shadow-md text-[11px] font-black text-stone-600 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 transition-all whitespace-nowrap"
+                  title="現在地の周辺にある城を表示">
+                  📍 現在地の近く
+                </button>
+                <button onClick={searchHere}
+                  className="flex items-center gap-1 h-[33px] px-3 bg-white/95 backdrop-blur-sm rounded-xl border border-stone-200 shadow-md text-[11px] font-black text-stone-600 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 transition-all whitespace-nowrap"
+                  title="いま表示している地図の中心の周辺にある城を表示">
+                  🗺 この辺りの城
+                </button>
+              </>
+            )}
+          </div>
 
           {/* 地図を動かしたあとの再検索ボタン */}
           {showReSearch && (
             <button onClick={searchHere}
-              className="absolute top-14 left-1/2 -translate-x-1/2 z-[15] flex items-center gap-1 h-[33px] px-4 bg-[#B7410E] text-white rounded-full shadow-lg text-[11px] font-black whitespace-nowrap hover:bg-[#9a370c] transition-all">
+              className="absolute top-14 left-3 z-[15] flex items-center gap-1 h-[33px] px-4 bg-[#B7410E] text-white rounded-full shadow-lg text-[11px] font-black whitespace-nowrap hover:bg-[#9a370c] transition-all">
               🔍 この付近の城を探す
             </button>
           )}
